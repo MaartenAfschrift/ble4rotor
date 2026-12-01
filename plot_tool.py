@@ -32,7 +32,8 @@ dialog = Tk()
 dialog.withdraw()
 try:
     selected_file = filedialog.askopenfilename(
-        parent=dialog, title="Open a ROTOR sample CSV", initialdir=RECORDINGS_DIR,
+        parent=dialog, title="Open a ROTOR sample CSV",
+        initialdir=RECORDINGS_DIR if RECORDINGS_DIR.is_dir() else RECORDINGS_DIR.parent,
         filetypes=[("CSV recordings", "*.csv")],
     )
 finally:
@@ -42,8 +43,7 @@ if not selected_file:
     raise SystemExit(0)
 
 csv_path = Path(selected_file)
-# The recorder writes both original counts and engineering units. Also accept
-# ANT+ sample CSVs that use radians for crank angle.
+# Accept original counts and engineering units for angle and torque.
 angle_scales = {"angle_rad": 1.0, "angle_deg": np.pi / 180, "angle_milliradians": 0.001}
 torque_scales = {"torque_nm": 1.0, "torque_counts": 0.01}
 try:

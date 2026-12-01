@@ -6,51 +6,59 @@ BLE4ROTOR records crank angle and total torque from a ROTOR cycling power meter 
 
 ## Install
 
-Copy or clone the `BLE4ROTOR_laptop` folder. Activate the Python environment that will use the meter, then run this from inside that folder.
+Get a copy of [BLE4ROTOR on GitHub](https://github.com/MaartenAfschrift/ble4rotor). Open a terminal in the checkout and run the installation commands below from that folder. Everything needed to install the package and run the scripts is in this checkout and its declared dependencies.
+
+```powershell
+git clone https://github.com/MaartenAfschrift/ble4rotor.git
+cd ble4rotor
+```
+
+### Conda
+
+Create and activate `rotor_power`. The environment file installs NumPy, Matplotlib, SciPy, and Tk through Conda, then installs `ble4rotor` and Bleak through pip. The editable install links `ble4rotor` to this checkout. [Environment file](environment.yml)
+
+```powershell
+conda env create --file environment.yml
+conda activate rotor_power
+```
+
+If `rotor_power` already exists, update it from the same folder and activate it.
+
+```powershell
+conda env update --name rotor_power --file environment.yml
+conda activate rotor_power
+```
+
+### Pip
+
+To install into a Python environment you already use, activate it and run this from the checkout.
 
 ```powershell
 python -m pip install .
 python -m pip check
 ```
 
-From another project, such as a sibling `hilo_fes_cycling` checkout, install into that project's active environment using the path to the folder.
+From another project, such as `hilo_fes_cycling`, install into that project's active environment using the path to your BLE4ROTOR checkout.
 
 ```powershell
-python -m pip install "../rotor_powermeter/BLE4ROTOR_laptop"
+python -m pip install "C:/path/to/ble4rotor"
 python -c "from ble4rotor import RotorPowerMeter; print(RotorPowerMeter.__name__)"
 ```
 
-To create a clean environment on Windows with Python 3.10 or later installed, run the following from the `BLE4ROTOR_laptop` folder. The plotting extra adds NumPy, Matplotlib, and SciPy. The package API only needs Bleak.
+To create a clean environment on Windows with Python 3.10 or later installed, run the following from the checkout. The plotting extra adds NumPy, Matplotlib, and SciPy. Use a Python installation with Tk support for the CSV file picker. The package API only needs Bleak.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install ".[plot]"
 .\.venv\Scripts\python.exe probe_rotor_ble.py
+.\.venv\Scripts\python.exe plot_tool.py
 ```
-
-### Use the shared `rotor_power` Conda environment
-
-From the `BLE4ROTOR_laptop` folder, create the environment from the shared file in `ANT4ROTOR_laptop`. It installs NumPy, Matplotlib, and SciPy through Conda.
-
-```powershell
-conda env create --file ../ANT4ROTOR_laptop/environment.yml
-conda activate rotor_power
-python -m pip install .
-```
-
-If `rotor_power` already exists, use this command in place of `conda env create` to add SciPy, then activate the environment and install the BLE package as shown above.
-
-```powershell
-conda env update --name rotor_power --file ../ANT4ROTOR_laptop/environment.yml
-```
-
-Use `python -m pip install -e .` for an editable install if you want changes to the package source to take effect immediately.
 
 To share the package with someone who has no checkout, build a wheel with `python -m pip wheel --no-deps . --wheel-dir dist`. Install the resulting wheel with `python -m pip install path/to/ble4rotor-0.1.0-py3-none-any.whl`. Pip resolves Bleak and its platform dependencies.
 
 ## Record from Python
 
-Turn the cranks to wake the meter. Close the ROTOR Power app if it already holds the Bluetooth connection. Pass your meter's sensor ID if it appears in its advertised name, or pass `address=` for a known BLE address. Leaving both unset selects a single detected ROTOR meter. The example uses the BerkelBike's `33140` ID.
+Turn the cranks to wake the meter. Close the ROTOR Power app if it already holds the Bluetooth connection. With one ROTOR meter in range, the example can discover it automatically. If several meters are in range, pass `sensor_id=` if the ID appears in the advertised name or `address=` for a known BLE address.
 
 ```python
 import asyncio
@@ -59,7 +67,7 @@ from ble4rotor import RotorPowerMeter
 
 
 async def record():
-    async with RotorPowerMeter(sensor_id=33140) as meter:
+    async with RotorPowerMeter() as meter:
         await meter.enable_fast_mode(rate_hz=100)
         meter.start_logging()
         await asyncio.sleep(10)
@@ -79,13 +87,17 @@ The async context manager calls `await meter.connect()` on entry and `await mete
 
 For `hilo_fes_cycling` or another GUI, run the lifecycle on one persistent asyncio loop in the hardware worker. Call the logging methods on that loop too, and pass the returned recording to the UI afterwards. If the application already runs an asyncio loop, await the coroutine directly. `await meter.wait_for_disconnect()` is available when a worker needs to end its recording early after a link loss. [Bleak event-loop guidance](https://bleak.readthedocs.io/en/stable/troubleshooting.html)
 
-## Run the plotting example
+## Record and plot with the example
 
-From this folder with the plotting extra installed, run `python probe_rotor_ble.py`. The settings at the top include `SENSOR_ID`, `DEVICE_ADDRESS`, `FAST_RATE_HZ`, and `CAPTURE_SECONDS`. Set `SCAN_ONLY = True` to print nearby advertisements, or `FAST_RATE_HZ = None` to capture standard notifications. For Fast Mode, the example saves raw notifications and decoded samples as CSV and exports time-series and torque-versus-angle plots in PNG and SVG. On Windows 11, Fast Mode requests the high-throughput connection profile for the duration of the session.
+With `rotor_power` active or `.[plot]` installed, wake the meter and run `python probe_rotor_ble.py` from the checkout. The default capture runs for 10 seconds at 100 Hz and reports the received and expected counts. If automatic discovery finds several meters, run with `SCAN_ONLY = True` to see nearby advertisements, then set `DEVICE_ADDRESS` or `SENSOR_ID` and return `SCAN_ONLY` to `False`. Set `FAST_RATE_HZ = None` to capture standard Bluetooth notifications. For Fast Mode, the example saves raw notifications and decoded samples in `captures` and exports time-series and torque-versus-angle plots in `figures`. On Windows 11, Fast Mode requests the high-throughput connection profile for the duration of the session.
 
 ## Plot a saved recording
 
-With the shared `rotor_power` environment active or `.[plot]` installed, run `python plot_tool.py` from this folder. In the file picker, choose a `*_fast_samples.csv` from `captures`. A sample CSV from another folder also works if it contains `time_s`, crank angle (`angle_deg`, `angle_rad`, or `angle_milliradians`), and torque (`torque_nm` or `torque_counts`).
+With `rotor_power` active or `.[plot]` installed, run `python plot_tool.py` from this folder. In the file picker, choose a `*_fast_samples.csv` from `captures`. A sample CSV from another folder also works if it contains `time_s`, crank angle (`angle_deg`, `angle_rad`, or `angle_milliradians`), and torque (`torque_nm` or `torque_counts`).
 
 The tool displays four figures and saves each as PNG and SVG in `figures`. It unwraps crank angle, applies a fourth-order 6 Hz Butterworth filter forward and backward, then differentiates the result to get angular velocity. Calculated power is signed torque times angular velocity. Gaps longer than 0.1 s split the calculation. The centered five-second power average appears only where a full window is available within a segment. In the polar plots, radius shows magnitude, with negative values marked by crosses at their measured crank angles.
+
+## Run the tests
+
+From the checkout, run `python -m unittest discover -s tests -v`. The tests simulate the meter's Bluetooth responses and can run without hardware.
 

@@ -42,7 +42,7 @@ from ble4rotor._transport import CYCLING_POWER_SERVICE, scan_devices
 
 # %% Settings
 DEVICE_ADDRESS = ""  # Optional exact Bluetooth address of the meter.
-SENSOR_ID = "33140"  # BerkelBike sensor ID. Set to "" to match any ROTOR meter.
+SENSOR_ID = ""  # Optional sensor ID from the meter's advertised name.
 SCAN_ONLY = False  # True lists nearby BLE devices without connecting.
 SCAN_SECONDS = 10.0
 CAPTURE_SECONDS = 10.0
@@ -256,11 +256,12 @@ if capture is not None:
         # These typical rates can differ from the meter's actual notification rate.
         expected_rate = expected_rates.get(characteristic.uuid)
         if expected_rate is not None:
-            print(f"    Expected ≈{duration * expected_rate:.1f} updates at {expected_rate:g} Hz (configured).")
+            print(f"    Expected about {duration * expected_rate:.1f} updates at {expected_rate:g} Hz (configured).")
         elif characteristic.service_uuid == CYCLING_POWER_SERVICE and characteristic.uuid == POWER_MEASUREMENT:
-            print(f"    Expected ≈{duration:.1f} updates at the typical Bluetooth rate of 1 Hz.")
+            print(f"    Expected about {duration:.1f} updates at the typical Bluetooth rate of 1 Hz.")
         elif characteristic.service_uuid == CYCLING_POWER_SERVICE and characteristic.uuid == POWER_VECTOR:
-            print(f"    Expected ≈{duration / 0.3:.1f}–{duration / 0.1:.1f} updates at typical Bluetooth intervals of 100–300 ms.")
+            print(f"    Expected {duration / 0.3:.1f} to {duration / 0.1:.1f} updates "
+                  f"at typical Bluetooth intervals of 100 to 300 ms.")
         else:
             print("    Expected count unavailable for this characteristic.")
         gaps_ms = [(second[0] - first[0]) * 1000 for first, second in zip(observations, observations[1:])]
@@ -280,8 +281,8 @@ if capture is not None:
     if recording is not None:
         nominal_samples = duration * recording.requested_rate_hz
         expected_batches = duration * expected_rates.get(ROTOR_FAST_DATA, recording.requested_rate_hz / FRAMES_PER_BATCH)
-        print(f"Received {len(recording.batches)} Fast Mode batches of ≈{expected_batches:.1f} expected.")
-        print(f"Received {len(crank_samples)} torque/angle pairs of ≈{nominal_samples:.0f} expected "
+        print(f"Received {len(recording.batches)} Fast Mode batches of about {expected_batches:.1f} expected.")
+        print(f"Received {len(crank_samples)} torque/angle pairs of about {nominal_samples:.0f} expected "
               f"({len(crank_samples) / duration:.1f} pairs/s).")
         if recording.batches:
             first = recording.batches[0].received_at - recording.started_at
