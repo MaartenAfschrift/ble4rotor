@@ -1,0 +1,30 @@
+# Python bytecode and local environments
+__pycache__/
+*.py[cod]
+/.venv/
+/venv/
+
+# Package builds
+*.egg-info/
+/build/
+/dist/
+
+# Test and tool output
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+/htmlcov/
+/coverage.xml
+
+# Editor and OS files
+/.idea/
+/.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Generated BLE recordings and plots
+/captures/
+/figures/
