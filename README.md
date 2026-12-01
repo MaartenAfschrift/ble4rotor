@@ -31,34 +31,53 @@ conda activate rotor_power
 
 ### Pip
 
-To install into a Python environment you already use, activate it and run this from the checkout.
+To run the example scripts in a Python environment you already use, activate it and install the plotting extra from the checkout.
 
 ```powershell
-python -m pip install .
+python -m pip install ".[plot]"
 python -m pip check
 ```
 
-From another project, such as `hilo_fes_cycling`, install into that project's active environment using the path to your BLE4ROTOR checkout.
-
-```powershell
-python -m pip install "C:/path/to/ble4rotor"
-python -c "from ble4rotor import RotorPowerMeter; print(RotorPowerMeter.__name__)"
-```
-
-To create a clean environment on Windows with Python 3.10 or later installed, run the following from the checkout. The plotting extra adds NumPy, Matplotlib, and SciPy. Use a Python installation with Tk support for the CSV file picker. The package API only needs Bleak.
+To create a clean virtual environment on Windows, run the following from the checkout with Python 3.10 or later. The plotting extra adds NumPy, Matplotlib, and SciPy. Use a Python installation with Tk support for the CSV file picker.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install ".[plot]"
-.\.venv\Scripts\python.exe probe_rotor_ble.py
-.\.venv\Scripts\python.exe plot_tool.py
 ```
 
-To share the package with someone who has no checkout, build a wheel with `python -m pip wheel --no-deps . --wheel-dir dist`. Install the resulting wheel with `python -m pip install path/to/ble4rotor-0.1.0-py3-none-any.whl`. Pip resolves Bleak and its platform dependencies.
+## Run the recorder example
 
-## Record from Python
+Turn the cranks to wake the meter. Close the ROTOR Power app if it already holds the Bluetooth connection. From the checkout, run the probe with `rotor_power` active or the plotting extra installed.
 
-Turn the cranks to wake the meter. Close the ROTOR Power app if it already holds the Bluetooth connection. With one ROTOR meter in range, the example can discover it automatically. If several meters are in range, pass `sensor_id=` if the ID appears in the advertised name or `address=` for a known BLE address.
+```powershell
+python probe_rotor_ble.py
+```
+
+If you created `.venv` above, use `.\.venv\Scripts\python.exe` in place of `python`.
+
+The probe discovers a single nearby ROTOR meter and records for 10 seconds at 100 Hz by default. Keep pedaling through the capture and the return to standard mode. The script reports received and expected packet and sample counts, saves CSVs in `captures`, and exports time-series and torque-versus-angle plots in `figures`.
+
+If discovery cannot select a meter, set `SCAN_ONLY = True` at the top of the script and rerun it to list nearby advertisements. Set `DEVICE_ADDRESS` to the meter's BLE address or `SENSOR_ID` to the ID in its advertised name, then return `SCAN_ONLY` to `False`. Set `FAST_RATE_HZ = None` to capture standard Bluetooth notifications.
+
+### Windows 11 Bluetooth throughput
+
+Turn Bluetooth on in **Settings → Bluetooth & devices**. The probe requests the `ThroughputOptimized` profile for the meter's BLE connection when it enables Fast Mode. Keep `WINDOWS_FAST_THROUGHPUT = True` in `probe_rotor_ble.py` to request it. This is the default. The profile is configured per connection through the Windows Bluetooth API and the probe releases the request when it disconnects. [Windows Bluetooth settings](https://support.microsoft.com/en-us/windows/hardware/bluetooth/turn-bluetooth-on-or-off-in-windows) · [Windows connection profile API](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothledevice.requestpreferredconnectionparameters?view=winrt-28000)
+
+The probe prints `Windows high-throughput request` with the status. `SUCCESS` means Windows accepted the request. Windows and the meter then negotiate the link parameters. `FAST_RATE_HZ = 100` separately tells the meter how often to sample. To see the effect on delivery, run a second capture with `WINDOWS_FAST_THROUGHPUT = False` and compare the received and expected counts at the same rate and duration. [Microsoft request status reference](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothlepreferredconnectionparametersrequeststatus?view=winrt-28000)
+
+## Use BLE4ROTOR in another Python application
+
+From an application such as `hilo_fes_cycling`, activate that application's Python environment and install the package using the path to your BLE4ROTOR checkout. The API only needs Bleak and its platform dependencies.
+
+```powershell
+python -m pip install "C:/path/to/ble4rotor"
+```
+
+To share the package as a wheel, run `python -m pip wheel --no-deps . --wheel-dir dist` from the checkout. Install the resulting wheel with `python -m pip install path/to/ble4rotor-0.1.0-py3-none-any.whl`.
+
+### Record with asyncio
+
+Bleak receives Bluetooth notifications on an asyncio event loop. In a standalone script, use one `asyncio.run()` call for the full session. During `await asyncio.sleep(10)`, the loop keeps receiving and logging notifications. [Bleak event-loop guidance](https://bleak.readthedocs.io/en/stable/troubleshooting.html#calling-asyncio-run-more-than-once) · [Python asyncio sleep](https://docs.python.org/3.10/library/asyncio-task.html#sleeping)
 
 ```python
 import asyncio
@@ -71,25 +90,30 @@ async def record():
         await meter.enable_fast_mode(rate_hz=100)
         meter.start_logging()
         await asyncio.sleep(10)
-        recording = meter.stop_logging()
+        return meter.stop_logging()
 
+
+if __name__ == "__main__":
+    recording = asyncio.run(record())
     print(f"Received {len(recording.samples)} samples in {recording.duration:.2f} s")
     for sample in recording.samples[:3]:
         print(sample.time_s, sample.angle_deg, sample.torque_nm)
-
-
-asyncio.run(record())
 ```
 
-The async context manager calls `await meter.connect()` on entry and `await meter.disconnect()` on exit. To manage the lifecycle explicitly, call those methods yourself and place `await meter.disconnect()` in a `finally` block. `enable_fast_mode()` waits for torque and angle before returning. Disconnecting stops any active recording, sends the standard-mode command, waits for the meter to confirm it, and closes BLE. Keep the meter awake until this completes. If confirmation fails, the connection still closes and `StandardModeRestoreError` is raised. The meter's Fast Mode fallback defaults to one minute from activation. Set `fallback_minutes` long enough to cover the run when recording for longer than a minute.
+### Connection and logging API
 
-`start_logging()` begins a fresh recording in memory and returns its `time.perf_counter()` start time. `stop_logging()` returns a `Recording` and can still be called after a disconnect to retrieve the samples. The recording includes the requested rate, measured duration, raw BLE batches, and missing-batch count between received batches. `sample.time_s` is reconstructed from the meter's counter and is relative to the first recorded batch. `sample.received_at` is the computer's monotonic notification timestamp, shared by the samples in that batch. Use `received_at - recording.started_at` for host-time alignment. The original signed angle and torque counts are available alongside degrees, radians, and N·m.
+- `RotorPowerMeter()` discovers a single ROTOR meter. Pass `sensor_id=` for an ID in the advertised name or `address=` for a known BLE address. On Windows 11, `windows_fast_throughput=True` is the default. Set it to `False` to skip the profile request.
+- `await meter.connect()` opens the BLE connection. `await meter.enable_fast_mode(rate_hz=100)` sets the rate and waits for torque and angle before returning. The meter's Fast Mode fallback defaults to one minute from activation. Set `fallback_minutes` on `RotorPowerMeter` to cover longer sessions.
+- `meter.start_logging()` starts a fresh in-memory recording and returns its `time.perf_counter()` start time. `meter.stop_logging()` returns a `Recording` and can still be called after a disconnect to retrieve the samples.
+- `await meter.disconnect()` stops active logging, requests and verifies standard mode, then closes the BLE link. Keep the meter awake until this completes. If confirmation fails, the link still closes and `disconnect()` raises `StandardModeRestoreError`.
 
-For `hilo_fes_cycling` or another GUI, run the lifecycle on one persistent asyncio loop in the hardware worker. Call the logging methods on that loop too, and pass the returned recording to the UI afterwards. If the application already runs an asyncio loop, await the coroutine directly. `await meter.wait_for_disconnect()` is available when a worker needs to end its recording early after a link loss. [Bleak event-loop guidance](https://bleak.readthedocs.io/en/stable/troubleshooting.html)
+The `async with` block calls `connect()` on entry and `disconnect()` on exit. When calling them explicitly, place `await meter.disconnect()` in a `finally` block.
 
-## Record and plot with the example
+The recording includes the requested rate, measured duration, raw BLE batches, and missing-batch count between received batches. `sample.time_s` is reconstructed from the meter's counter and is relative to the first recorded batch. `sample.received_at` is the computer's monotonic notification timestamp, shared by the samples in that batch. Use `sample.received_at - recording.started_at` for host-time alignment. The original signed angle and torque counts are available alongside degrees, radians, and N·m.
 
-With `rotor_power` active or `.[plot]` installed, wake the meter and run `python probe_rotor_ble.py` from the checkout. The default capture runs for 10 seconds at 100 Hz and reports the received and expected counts. If automatic discovery finds several meters, run with `SCAN_ONLY = True` to see nearby advertisements, then set `DEVICE_ADDRESS` or `SENSOR_ID` and return `SCAN_ONLY` to `False`. Set `FAST_RATE_HZ = None` to capture standard Bluetooth notifications. For Fast Mode, the example saves raw notifications and decoded samples in `captures` and exports time-series and torque-versus-angle plots in `figures`. On Windows 11, Fast Mode requests the high-throughput connection profile for the duration of the session.
+### Integrate with an existing application
+
+If the application already runs an asyncio loop, call `await record()` from it. In a GUI with a synchronous event loop, run the meter on one persistent asyncio loop in the hardware worker. Call the logging methods on that loop too and pass the returned `Recording` to the UI. A worker can also use `await meter.wait_for_disconnect()` to detect a drop, end the capture early, and retrieve any samples received.
 
 ## Plot a saved recording
 
