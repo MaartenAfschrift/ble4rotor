@@ -11,7 +11,7 @@ from bleak.exc import BleakError
 
 from ._protocol import COMMAND, FAST_DATA, FAST_FIELDS, STANDARD_DATA, STOP_FAST, decode_fast_batch
 from ._recording import FastBatch, Recording, build_recording
-from ._transport import request_windows_throughput, scan_devices
+from ._transport import WindowsConnectionProfile, request_windows_connection_profile, scan_devices
 
 logger = logging.getLogger(__name__)
 
@@ -28,14 +28,20 @@ class RotorPowerMeter:
     """Connect and record Fast Mode on one asyncio event loop."""
 
     def __init__(self, *, sensor_id: int | str | None = None, address: str | None = None,
-                 scan_timeout: float = 10.0, fallback_minutes: int = 1, windows_fast_throughput: bool = True):
+                 scan_timeout: float = 10.0, fallback_minutes: int = 1,
+                 windows_fast_throughput: bool | None = None,
+                 windows_connection_profile: WindowsConnectionProfile | None = "balanced"):
         self._sensor_id = sensor_id
         self._address = address.strip() if address else None
         self._scan_timeout = scan_timeout
         self._fallback_minutes = index(fallback_minutes)
         if not 1 <= self._fallback_minutes <= 255:
             raise ValueError("fallback_minutes must be between 1 and 255")
-        self._windows_fast_throughput = windows_fast_throughput
+        if windows_fast_throughput is not None:
+            windows_connection_profile = "throughput_optimized" if windows_fast_throughput else None
+        if windows_connection_profile not in ("balanced", "throughput_optimized", None):
+            raise ValueError("windows_connection_profile must be 'balanced', 'throughput_optimized', or None")
+        self._windows_connection_profile = windows_connection_profile
         self._control = asyncio.Lock()
         self._client = None
         self._subscribed = set()
@@ -117,8 +123,9 @@ class RotorPowerMeter:
                 raise RotorConnectionError("The connected device does not expose ROTOR Fast Mode.")
 
             try:
-                if self._windows_fast_throughput:
-                    await request_windows_throughput(client.address, self._windows_request)
+                if self._windows_connection_profile is not None:
+                    await request_windows_connection_profile(client.address, self._windows_request,
+                                                             self._windows_connection_profile)
                 self._fast_ready.clear()
                 self._crank_ready.clear()
                 for uuid in (STANDARD_DATA, FAST_DATA):

@@ -61,11 +61,13 @@ If discovery cannot select a meter, set `SCAN_ONLY = True` at the top of the scr
 
 After a dropped connection, the meter can keep streaming in Fast Mode. Close the other app before running the probe. If BLE4ROTOR detects an existing Fast Mode stream while connecting, it requests and confirms standard mode before starting a new capture.
 
-### Windows 11 Bluetooth throughput
+### Windows 11 Bluetooth connection profile
 
-Turn Bluetooth on in **Settings → Bluetooth & devices**. The probe requests the `ThroughputOptimized` profile for the meter's BLE connection when it enables Fast Mode. Keep `WINDOWS_FAST_THROUGHPUT = True` in `probe_rotor_ble.py` to request it. This is the default. The profile is configured per connection through the Windows Bluetooth API and the probe releases the request when it disconnects. [Windows Bluetooth settings](https://support.microsoft.com/en-us/windows/hardware/bluetooth/turn-bluetooth-on-or-off-in-windows) · [Windows connection profile API](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothledevice.requestpreferredconnectionparameters?view=winrt-28000)
+Turn Bluetooth on in **Settings → Bluetooth & devices**. The probe requests the Windows `Balanced` profile when it enables Fast Mode. The request applies to that connection and is released on disconnect. [Windows Bluetooth settings](https://support.microsoft.com/en-us/windows/hardware/bluetooth/turn-bluetooth-on-or-off-in-windows) · [Windows connection profile API](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothledevice.requestpreferredconnectionparameters?view=winrt-28000)
 
-The probe prints `Windows high-throughput request` with the status. `SUCCESS` means Windows accepted the request. Windows and the meter then negotiate the link parameters. `FAST_RATE_HZ = 100` separately tells the meter how often to sample. To see the effect on delivery, run a second capture with `WINDOWS_FAST_THROUGHPUT = False` and compare the received and expected counts at the same rate and duration. [Microsoft request status reference](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothlepreferredconnectionparametersrequeststatus?view=winrt-28000)
+The probe prints the requested profile and status. `SUCCESS` means Windows accepted the request. Windows and the meter then negotiate the link parameters. `FAST_RATE_HZ = 100` sets the meter's sampling rate. Use the missing-batch count to check whether all samples arrived. For comparison, set `WINDOWS_CONNECTION_PROFILE = "throughput_optimized"` or `None` to skip the request. [Microsoft request status reference](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothlepreferredconnectionparametersrequeststatus?view=winrt-28000)
+
+**Known issue.** In our Windows tests with the INspider, the `ThroughputOptimized` profile sometimes lost the Bluetooth connection during 100 Hz recording, typically after roughly a minute. `Balanced` is the current default. We are still investigating the cause of the dropouts.
 
 ## Use BLE4ROTOR in another Python application
 
@@ -104,7 +106,7 @@ if __name__ == "__main__":
 
 ### Connection and logging API
 
-- `RotorPowerMeter()` discovers a single ROTOR meter. Pass `sensor_id=` for an ID in the advertised name or `address=` for a known BLE address. On Windows 11, `windows_fast_throughput=True` is the default. Set it to `False` to skip the profile request.
+- `RotorPowerMeter()` discovers a single ROTOR meter. Pass `sensor_id=` for an ID in the advertised name or `address=` for a known BLE address. On Windows 11, `windows_connection_profile="balanced"` is the default. Pass `"throughput_optimized"` to request that profile or `None` to skip the request. The legacy `windows_fast_throughput` keyword still takes precedence when explicitly set. `True` selects `ThroughputOptimized` and `False` skips the request.
 - `await meter.connect()` opens the BLE connection. `await meter.enable_fast_mode(rate_hz=100)` sets the rate and waits for torque and angle before returning. The meter's Fast Mode fallback defaults to one minute from activation. Set `fallback_minutes` on `RotorPowerMeter` to cover longer sessions.
 - `meter.start_logging()` starts a fresh in-memory recording and returns its `time.perf_counter()` start time. `meter.stop_logging()` returns a `Recording` and can still be called after a disconnect to retrieve the samples.
 - `await meter.disconnect()` stops active logging, requests and verifies standard mode, then closes the BLE link. Keep the meter awake until this completes. If confirmation fails, the link still closes and `disconnect()` raises `StandardModeRestoreError`.

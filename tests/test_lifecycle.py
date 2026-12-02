@@ -67,6 +67,24 @@ class MeterLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.scan.return_value = [(DEVICE, None, {"ROTOR sensor ID"})]
         self.meter = RotorPowerMeter(sensor_id=33140, windows_fast_throughput=False)
 
+    async def test_windows_profile_defaults_to_balanced_with_explicit_overrides(self):
+        for options, expected in (
+            ({}, "balanced"),
+            ({"windows_connection_profile": "throughput_optimized"}, "throughput_optimized"),
+            ({"windows_connection_profile": None}, None),
+            ({"windows_fast_throughput": True}, "throughput_optimized"),
+            ({"windows_fast_throughput": False}, None),
+        ):
+            with self.subTest(options=options), patch(
+                "ble4rotor.meter.request_windows_connection_profile", new_callable=AsyncMock
+            ) as request:
+                async with RotorPowerMeter(sensor_id=33140, **options) as meter:
+                    await meter.enable_fast_mode(100)
+                    if expected is None:
+                        request.assert_not_awaited()
+                    else:
+                        request.assert_awaited_once_with(DEVICE.address, meter._windows_request, expected)
+
     async def test_disconnect_restores_standard_and_keeps_recording(self):
         async with self.meter:
             client = self.meter._client

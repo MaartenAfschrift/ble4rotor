@@ -48,7 +48,7 @@ SCAN_SECONDS = 10.0
 CAPTURE_SECONDS = 10.0
 FAST_RATE_HZ = 100  # Set to None to record standard BLE notifications.
 FAST_TIMEOUT_MINUTES = 1  # Device fallback if the stop command cannot be delivered.
-WINDOWS_FAST_THROUGHPUT = True  # Request Windows 11's high-throughput profile during Fast Mode.
+WINDOWS_CONNECTION_PROFILE = "balanced"  # Use "throughput_optimized" for comparison or None to skip.
 OUTPUT_DIR = Path(__file__).resolve().parent / "captures"
 SHOW_FIGURE = True
 
@@ -118,7 +118,7 @@ def decode_vector(payload):
 async def capture_fast_mode():
     meter = RotorPowerMeter(sensor_id=SENSOR_ID or None, address=DEVICE_ADDRESS or None,
                            scan_timeout=SCAN_SECONDS, fallback_minutes=FAST_TIMEOUT_MINUTES,
-                           windows_fast_throughput=WINDOWS_FAST_THROUGHPUT)
+                           windows_connection_profile=WINDOWS_CONNECTION_PROFILE)
     print("Connecting to the ROTOR. Wake the meter now.")
     try:
         async with meter:
