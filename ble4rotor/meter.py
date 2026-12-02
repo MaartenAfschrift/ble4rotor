@@ -125,8 +125,15 @@ class RotorPowerMeter:
                     if uuid not in self._subscribed:
                         await asyncio.wait_for(client.start_notify(uuid, self._receive), timeout=5.0)
                         self._subscribed.add(uuid)
-                await asyncio.wait_for(self._standard_ready.wait(), timeout=5.0)
+                try:
+                    await asyncio.wait_for(self._standard_ready.wait(), timeout=5.0)
+                except asyncio.TimeoutError as error:
+                    if not self._fast_ready.is_set():
+                        raise RotorConnectionError("The meter sent no standard-mode packet. Keep the cranks moving and retry.") from error
+                    logger.info("Meter is still streaming in Fast Mode. Restoring standard mode before recording.")
+                    await self._restore_standard_mode()
 
+                self._fast_ready.clear()
                 self._may_be_fast = True  # A write can reach the meter before its acknowledgement is lost.
                 start = bytes((0xF0, 0x03, 0, 0, self._fallback_minutes, rate_hz, 0, 0xFF))
                 await asyncio.wait_for(client.write_gatt_char(COMMAND, start, response=True), timeout=5.0)
@@ -205,7 +212,7 @@ class RotorPowerMeter:
             await asyncio.wait_for(self._standard_ready.wait(), timeout=8.0)
         except (BleakError, RotorConnectionError, OSError, asyncio.TimeoutError) as error:
             raise StandardModeRestoreError(
-                f"Could not confirm standard mode. The meter's {self._fallback_minutes}-minute Fast Mode timeout applies."
+                "Could not confirm standard mode. Wait for the meter's Fast Mode fallback before retrying."
             ) from error
         self._may_be_fast = False
         logger.info("Confirmed return to standard mode.")

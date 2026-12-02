@@ -215,7 +215,8 @@ try:
                    for batch in recording.batches]
         capture = (packets, [], recording.duration)
 except (RotorConnectionError, BleakError, asyncio.TimeoutError) as error:
-    raise SystemExit(f"Could not record: {error or type(error).__name__}") from None
+    details = " ".join(str(part) for part in error.args) or type(error).__name__
+    raise SystemExit(f"Could not record: {details}") from None
 
 
 # %% Write the capture and summarize delivery

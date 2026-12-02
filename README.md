@@ -59,6 +59,8 @@ The probe discovers a single nearby ROTOR meter and records for 10 seconds at 10
 
 If discovery cannot select a meter, set `SCAN_ONLY = True` at the top of the script and rerun it to list nearby advertisements. Set `DEVICE_ADDRESS` to the meter's BLE address or `SENSOR_ID` to the ID in its advertised name, then return `SCAN_ONLY` to `False`. Set `FAST_RATE_HZ = None` to capture standard Bluetooth notifications.
 
+After a dropped connection, the meter can keep streaming in Fast Mode. Close the other app before running the probe. If BLE4ROTOR detects an existing Fast Mode stream while connecting, it requests and confirms standard mode before starting a new capture.
+
 ### Windows 11 Bluetooth throughput
 
 Turn Bluetooth on in **Settings → Bluetooth & devices**. The probe requests the `ThroughputOptimized` profile for the meter's BLE connection when it enables Fast Mode. Keep `WINDOWS_FAST_THROUGHPUT = True` in `probe_rotor_ble.py` to request it. This is the default. The profile is configured per connection through the Windows Bluetooth API and the probe releases the request when it disconnects. [Windows Bluetooth settings](https://support.microsoft.com/en-us/windows/hardware/bluetooth/turn-bluetooth-on-or-off-in-windows) · [Windows connection profile API](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothledevice.requestpreferredconnectionparameters?view=winrt-28000)

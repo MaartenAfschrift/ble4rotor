@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import DEFAULT, AsyncMock, patch
 
 from bleak.exc import BleakError
 
@@ -22,6 +22,7 @@ class FakeClient:
         self.notifications = {}
         self.operations = []
         self.fail_start = False
+        self.already_streaming = False
 
     async def connect(self):
         self.is_connected = True
@@ -32,8 +33,10 @@ class FakeClient:
 
     async def start_notify(self, uuid, callback):
         self.notifications[uuid] = callback
-        if uuid == STANDARD_DATA:
+        if uuid == STANDARD_DATA and not self.already_streaming:
             self.notify(uuid, b"\x10")
+        elif uuid == FAST_DATA and self.already_streaming:
+            self.notify(uuid, BATCH)
 
     async def write_gatt_char(self, uuid, payload, *, response):
         assert uuid == COMMAND and response
@@ -41,6 +44,7 @@ class FakeClient:
         if self.fail_start and payload[1] == 3:
             raise BleakError("start acknowledgement lost")
         if payload == STOP_FAST:
+            self.already_streaming = False
             self.notify(STANDARD_DATA, b"\x10")
         else:
             self.notify(FAST_DATA, BATCH)
@@ -81,6 +85,18 @@ class MeterLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([sample.frame_number for sample in recording.samples], [0, 1, 2, 3, 4, 5, 9, 10, 11])
         self.assertAlmostEqual(recording.samples[0].torque_nm, 7.97)
         self.assertIs(self.meter.stop_logging(), recording)
+
+    async def test_recovers_fast_mode_left_by_a_previous_connection(self):
+        async with self.meter:
+            client = self.meter._client
+            client.already_streaming = True
+            ready = self.meter._standard_ready
+            with patch.object(ready, "wait", wraps=ready.wait, side_effect=[asyncio.TimeoutError, DEFAULT]):
+                await self.meter.enable_fast_mode(100)
+
+        self.assertEqual(client.operations, [
+            STOP_FAST, bytes.fromhex("f0030000016400ff"), FAST_FIELDS, STOP_FAST, "disconnect",
+        ])
 
     async def test_lost_start_acknowledgement_restores_before_retry(self):
         await self.meter.connect()
